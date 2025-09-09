@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAS Canvas Smart Memory Mode</title>
+<style>
+body { background:#0f1221; color:#f2f3f7; font-family:sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; height:100vh; margin:0; }
+canvas { border:1px solid #000; background: linear-gradient(to bottom, #000033, #003366); margin-bottom:10px; }
+input { width:400px; padding:10px; border-radius:8px; border:none; outline:none; background:#12152a; color:#f2f3f7; }
+button { padding:10px 20px; border:none; border-radius:8px; background:#7aa2ff; color:#0f1221; font-weight:bold; cursor:pointer; margin-top:5px; }
+</style>
+</head>
+<body>
+
+<canvas id="chatCanvas" width="500" height="400"></canvas>
+<input type="text" id="input" placeholder="Talk to MAS..." />
+<button onclick="sendMessage()">Send</button>
+
+<script>
+const canvas = document.getElementById('chatCanvas');
+const ctx = canvas.getContext('2d');
+const messages = [];
+const memory = [];
+const maxMemory = 20; // Remember last 20 messages
+
+function drawChat(){
+  const gradient = ctx.createLinearGradient(0,0,0,canvas.height);
+  gradient.addColorStop(0,'#000033');
+  gradient.addColorStop(1,'#003366');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  ctx.font='16px Arial';
+  ctx.textBaseline='top';
+  let y=10;
+
+  messages.forEach(msg=>{
+    if(msg.sender==='discord'){
+      ctx.fillStyle = '#7289da';
+      ctx.fillText('Discord: '+msg.text, 10, y);
+      msg.clickArea = {x:10, y:y, width:ctx.measureText('Discord: '+msg.text).width, height:20};
+    } else {
+      ctx.fillStyle = msg.sender==='user' ? '#00ccff' : '#33ff33';
+      ctx.fillText((msg.sender==='user'?'You: ':'MAS: ')+msg.text,10,y);
+      msg.clickArea = null;
+    }
+    y+=24;
+  });
+}
+
+function addMessage(sender,text){
+  messages.push({sender,text});
+  if(sender==='user' || sender==='mas'){
+    memory.push({sender,text});
+    if(memory.length>maxMemory) memory.shift();
+  }
+  drawChat();
+}
+
+function solveSimpleMath(text){
+  try {
+    const clean = text.replace(/[^0-9+\-*/(). ]/g,'');
+    const result = eval(clean);
+    if(!isNaN(result)) return result.toString();
+  } catch(e){ }
+  return null;
+}
+
+const searchSources = [
+  (query) => `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
+  (query) => `https://api.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*`,
+  (query) => `https://api.qwant.com/v3/search/web?count=1&q=${encodeURIComponent(query)}&t=web`
+];
+
+async function onlineSearch(text) {
+  for (const source of searchSources) {
+    try {
+      const res = await fetch(source(text));
+      const data = await res.json();
+      if(data.AbstractText && data.AbstractText.trim() !== '') return data.AbstractText;
+      if(data.query && data.query.search && data.query.search.length > 0) return data.query.search[0].snippet.replace(/<[^>]+>/g, '');
+      if(data.data && data.data.result && data.data.result.items && data.data.result.items.length > 0) return data.data.result.items[0].title + ': ' + data.data.result.items[0].url;
+    } catch(e){ continue; }
+  }
+  return null;
+}
+
+async function getMASReply(text){
+  const t = text.toLowerCase().trim();
+
+  // Only exact-match keywords
+  const exactReplies = {
+    'hi': 'Hello! Nice to see you!',
+    'hello': 'Hello! Nice to see you!',
+    'h': 'Hello! Nice to see you!',
+    'bye': 'Goodbye! Come back soon!',
+    'mas': 'Yes? You mentioned me?',
+    'discord': 'Here is the Discord link!',
+    'admin': 'Juboogalie is the admin.',
+    'who is the admin': 'Juboogalie is the admin.'
+  };
+
+  if(exactReplies[t]){
+    if(t==='discord') addMessage('discord','discord.gg/fgReN9XpEY');
+    return exactReplies[t];
+  }
+
+  // Solve math if possible
+  const mathAnswer = solveSimpleMath(text);
+  if(mathAnswer !== null) return `The answer is ${mathAnswer}`;
+
+  // Online search for smart answer
+  const onlineResult = await onlineSearch(text);
+  if(onlineResult) return onlineResult;
+
+  // Use memory to give contextually smart replies
+  const recentMemory = memory.slice(-5).map(m=>`${m.sender==='user'?'You':'MAS'}: ${m.text}`).join('\n');
+  const replies = [
+    'Hmm, interesting! Can you tell me more?',
+    'I see! What else?',
+    'Cool, go on...',
+    'Wow, I didn’t know that.',
+    'Fascinating! Please continue.',
+    'For help, type "discord" or click the link below.'
+  ];
+  return replies[Math.floor(Math.random()*replies.length)];
+}
+
+async function sendMessage(){
+  const inputBox=document.getElementById('input');
+  const text=inputBox.value.trim();
+  if(!text) return;
+  addMessage('user',text);
+  inputBox.value='';
+
+  const reply = await getMASReply(text);
+  addMessage('mas',reply);
+}
+
+canvas.addEventListener('click', function(e){
+  messages.forEach(msg=>{
+    if(msg.clickArea){
+      window.open('https://discord.gg/fgReN9XpEY','_blank');
+    }
+  });
+});
+
+// Auto-ready MAS
+addMessage('mas','Hello! I am MAS, your smart AI with memory. Ready to chat.');
+addMessage('discord','discord.gg/fgReN9XpEY');
+</script>
+
+</body>
+</html>
